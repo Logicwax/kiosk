@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Regenerate deb-builder/lock/yarn-release.sha256, the digest build-deb.sh verifies
+# the downloaded Yarn release against before running it.
+#
+#   scripts/pin-yarn        (or: make yarn-update)
+#
+# Run after bumping `packageManager` in app/package.json, and review the diff. NOT
+# part of update-deps: a bump here is a deliberate act.
+#
+# This is trust-on-first-use: the pin is whatever the origin serves right now, so it
+# is only as good as that fetch. The release from repo.yarnpkg.com is cross-checked
+# against a second, independent origin (the npm registry's @yarnpkg/cli-dist) and
+# refused on any disagreement.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PKG="$ROOT/app/package.json"
+CURL=(curl --proto '=https' --tlsv1.2 -fsSL)
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "${tmp:?}"' EXIT
+
+ver="$(grep -oP '"packageManager":\s*"yarn@\K[0-9]+\.[0-9]+\.[0-9]+(?=["+])' "$PKG")" \
+	|| { echo "packageManager in $PKG must be yarn@<exact version>" >&2; exit 1; }
+"${CURL[@]}" -o "$tmp/yarn.js" "https://repo.yarnpkg.com/$ver/packages/yarnpkg-cli/bin/yarn.js"
+"${CURL[@]}" -o "$tmp/cli-dist.tgz" "https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-$ver.tgz"
+tar -xzf "$tmp/cli-dist.tgz" -C "$tmp" package/bin/yarn.js
+a="$(sha256sum < "$tmp/yarn.js" | cut -d' ' -f1)"
+b="$(sha256sum < "$tmp/package/bin/yarn.js" | cut -d' ' -f1)"
+[[ "$a" == "$b" ]] || { echo "yarn $ver: repo.yarnpkg.com ($a) and npm cli-dist ($b) disagree; not pinning" >&2; exit 1; }
+echo "$a  yarn-$ver.cjs" > "$ROOT/deb-builder/lock/yarn-release.sha256"
+echo "pinned yarn-$ver.cjs = $a (repo.yarnpkg.com and npm agree)"

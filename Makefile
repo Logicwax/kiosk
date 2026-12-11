@@ -20,7 +20,8 @@
 	verify \
 	setup \
 	test-boot \
-	update-deps
+	update-deps \
+	yarn-update
 
 SHELL=/bin/bash
 BUILD_VERSION := $(strip $(shell node -p "require('./app/package.json').version"))
@@ -370,6 +371,14 @@ rootfs-update: os-builder-update os-builder
 # which also holds the builder image tar/state caches.
 rootfs-cache-clean:
 	rm -f $(DOCKER_CACHE_DIR)/rootfs-*.tar $(DOCKER_CACHE_DIR)/rootfs-*.tar.sha256
+
+# Re-pin the Yarn release that build-deb.sh downloads and verifies
+# (deb-builder/lock/yarn-release.sha256) to the `packageManager` version in
+# app/package.json. Cross-checks repo.yarnpkg.com against the npm registry and
+# refuses on disagreement. Deliberately NOT run by update-deps: run it when
+# bumping Yarn, and review the diff.
+yarn-update:
+	@./scripts/pin-yarn
 
 # Refresh EVERY pinned dependency except the app's yarn/node_modules (those live
 # in app/yarn.lock and are bumped deliberately with yarn, not here).

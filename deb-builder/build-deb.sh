@@ -22,7 +22,11 @@ OUT="$REPO/build"
 WORK=/build
 : "${SOURCE_DATE_EPOCH:=1}"
 export SOURCE_DATE_EPOCH
-export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# Never let corepack fetch a package manager: Yarn comes from the committed,
+# hash-verified download below. (corepack is not enabled in the image; this is
+# defense in depth.)
+export COREPACK_ENABLE_NETWORK=0
+export COREPACK_ENABLE_AUTO_PIN=0
 
 # Hermetic copy of the app sources, excluding generated dirs.
 mkdir -p "$WORK/app"
@@ -41,6 +45,28 @@ find "$WORK/app" -type f   -perm /111 -exec chmod 755 {} +  # executable files -
 find "$WORK/app" -type d              -exec chmod 755 {} +  # directories -> 755
 
 cd "$WORK/app"
+
+# Yarn bootstrap: download the release named by package.json's packageManager and
+# verify it against the digest committed in deb-builder/lock/yarn-release.sha256
+# (sha256sum format) BEFORE it ever runs. Fails closed on a missing/malformed lock,
+# a version with no lock entry, or a hash mismatch. Not corepack: that would run an
+# unverified, TLS-only download as root.
+YARN_VERSION="$(node -p "require('./package.json').packageManager.replace(/^yarn@/, '').split('+')[0]")"
+[[ "$YARN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+	|| { echo "packageManager must be yarn@<exact version> (got '$YARN_VERSION')" >&2; exit 1; }
+YARN_FILE="yarn-${YARN_VERSION}.cjs"
+YARN_LOCK="$REPO/deb-builder/lock/yarn-release.sha256"
+grep -qxE "[0-9a-f]{64}  ${YARN_FILE//./\\.}" "$YARN_LOCK" \
+	|| { echo "no pinned sha256 for $YARN_FILE in $YARN_LOCK; re-pin with scripts/pin-yarn" >&2; exit 1; }
+mkdir -p "$WORK/bin"
+curl --proto '=https' --tlsv1.2 -fsSL -o "$WORK/bin/$YARN_FILE" \
+	"https://repo.yarnpkg.com/${YARN_VERSION}/packages/yarnpkg-cli/bin/yarn.js"
+(cd "$WORK/bin" && grep -E "  ${YARN_FILE//./\\.}\$" "$YARN_LOCK" | sha256sum --check --strict -)
+printf '#!/bin/sh\nexec node %s "$@"\n' "$WORK/bin/$YARN_FILE" > "$WORK/bin/yarn"
+chmod 755 "$WORK/bin/yarn"
+export PATH="$WORK/bin:$PATH"
+yarn --version
+
 yarn install --immutable
 yarn run make
 

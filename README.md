@@ -240,7 +240,8 @@ Two builder images and two build scripts:
    `deb-builder/lock/`.
 2. **Compile the app** — sources are copied into a scratch dir *inside* the
    container (never the mounted tree), then `yarn install --immutable` and
-   electron-forge produce a `.deb`.
+   electron-forge produce a `.deb`. Yarn itself is downloaded and verified against
+   `deb-builder/lock/yarn-release.sha256` before it runs (never via corepack).
 3. **Build `kiosk-os-builder`** — same pinned base, image-build toolchain.
 4. **Assemble the image** — `mmdebstrap` bootstraps a Debian rootfs from exact,
    hash-verified package versions; the `.deb` is installed into it; Ansible

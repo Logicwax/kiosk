@@ -28,6 +28,11 @@ COPY scripts/ /usr/local/bin/
 RUN touch /.dockerenv
 
 # Debian build toolchain — snapshot-pinned, version + hash locked. This includes
-# nodejs + node-corepack; corepack then provisions the exact yarn named by
-# app/package.json's `packageManager` field.
-RUN packages-install && corepack enable
+# nodejs (its bundled corepack is deliberately NOT enabled).
+RUN packages-install
+
+# Yarn is deliberately NOT provisioned here. corepack would fetch a Yarn bundle from
+# the network at build time with no digest committed in the repo (TLS-only), and run it
+# as root. build-deb.sh instead downloads the release named by app/package.json's
+# `packageManager` and verifies it against deb-builder/lock/yarn-release.sha256 before
+# running it. No `corepack enable` => no `yarn` shim.

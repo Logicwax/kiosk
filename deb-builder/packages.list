@@ -15,8 +15,8 @@
 # From NodeSource, not Debian. The exact version is derived from .nvmrc and
 # rewritten in place by packages-update, so this line is generated — edit
 # .nvmrc and re-run `make builder-update` instead of editing it here.
-# NodeSource's nodejs bundles corepack (which provisions the yarn named by
-# app/package.json packageManager), so Debian's node-corepack is not used.
+# Yarn is not provisioned by corepack: build-deb.sh downloads it and verifies it
+# against deb-builder/lock/yarn-release.sha256.
 
 nodejs=24.15.0-1nodesource1
 dpkg-dev            # dpkg-deb, used by electron-forge's maker-deb
@@ -26,5 +26,5 @@ fakeroot            # lets maker-deb stage root-owned files without being root
 
 ca-certificates     # HTTPS to the npm registry for `yarn install`
 git                 # electron-forge pulls @electron/node-gyp from a git URL
-curl                # used by yarn/corepack to fetch the pinned yarn release
+curl                # used by build-deb.sh to fetch the pinned yarn release
 xz-utils            # electron distributions are xz-compressed
