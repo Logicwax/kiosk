@@ -115,6 +115,15 @@ set_line "$ROOTFS/etc/dracut.conf.d/udev.conf"             'filesystems+=" ext4 
 set_line "$ROOTFS/etc/dracut.conf.d/10-debian.conf"        'hostonly=no' '^hostonly=yes'
 # Without this dracut's cpio varies between builds (entry order + mtimes).
 set_line "$ROOTFS/etc/dracut.conf.d/20-reproducible.conf"  'reproducible=yes'
+# dracut's virtfs module (9p/9pnet/netfs + two hooks) is auto-included whenever
+# the BUILD host looks like a QEMU guest (systemd-detect-virt reports qemu/kvm/
+# bochs, or DMI vendor "QEMU"), even with hostonly=no. GHA runners land on
+# different hypervisors, so two builds of the same commit randomly differed by
+# ~186 KB in initrd.img (9p.ko, netfs.ko, 9pnet*.ko, modules.dep/alias/symbols).
+# The root is squashfs on a partition and never 9p, so omit it explicitly. The
+# other qemu-ish modules (qemu, virtiofs) are included unconditionally when
+# hostonly=no, so they are already stable.
+set_line "$ROOTFS/etc/dracut.conf.d/30-omit-env-dependent.conf" 'omit_dracutmodules+=" virtfs "'
 in_chroot "SOURCE_DATE_EPOCH=1 dracut --regenerate-all --force"
 
 # --- 5. disable the other TTYs -------------------------------------------
@@ -154,6 +163,22 @@ rm -rf \
 	"$ROOTFS/var/log" \
 	"$ROOTFS/usr/share/doc" \
 	"$HOME_DIR/.cache"
+
+# Files that dpkg triggers / postinsts regenerate in an order- or time-dependent
+# way. Same inputs can then give different bytes between two builds. Nothing in
+# the image reads them; each is rebuilt on demand if ever needed.
+#   - info/dir: install-info's trigger merges every package's *.info entries in
+#     whatever order triggers fire (same entries, different order).
+#   - ldconfig aux-cache, dpkg status-old: build-time residue.
+#   - ssl-cert snakeoil: postinst mints a random key + timestamped cert whenever
+#     it actually runs (not on a rootfs-cache hit).
+rm -f \
+	"$ROOTFS/usr/share/info/dir" \
+	"$ROOTFS/var/cache/ldconfig/aux-cache" \
+	"$ROOTFS/var/lib/dpkg/status-old" \
+	"$ROOTFS/etc/ssl/certs/ssl-cert-snakeoil.pem" \
+	"$ROOTFS/etc/ssl/private/ssl-cert-snakeoil.key"
+find "$ROOTFS/etc/ssl/certs" -maxdepth 1 -lname 'ssl-cert-snakeoil.pem' -delete 2>/dev/null || true
 
 # Owned by the app user, and readable only by them. The app itself lives under
 # /usr/lib/kiosk and stays root-owned, so the setuid chrome-sandbox keeps 4755 root.

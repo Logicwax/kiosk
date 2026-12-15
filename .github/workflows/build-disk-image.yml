@@ -221,6 +221,19 @@ jobs:
           path: attestation/manifest.txt
           retention-days: 1
 
+      # Diagnostics: keep build 2's image briefly so that if the two builds ever
+      # disagree, build-1's artifact and this one can be extracted and diffed to
+      # find the exact file that differs, instead of guessing.
+      - name: Upload build 2 image (diagnostic, short retention)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: diag-build-2-img.gz
+          path: build/*.img.gz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: ignore
+
   # ---------------------------------------------------------------------------
   # Verify: only runs after both builds complete.
   #   1. Both manifests must be identical (reproducibility).

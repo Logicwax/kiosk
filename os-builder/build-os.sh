@@ -20,6 +20,12 @@ ROOTFS="$WORK/rootfs"
 OUT="$REPO/build"
 : "${SOURCE_DATE_EPOCH:=1}"
 export SOURCE_DATE_EPOCH
+# Safety net for host-side writes that don't set their own mode explicitly.
+umask 022
+# Docker inherits the stack ulimit from the host/daemon and it differs between
+# dev machines and GHA runners (8192 vs 16384 KB), which changes e.g. ARG_MAX
+# for anything that probes it during the build. Pin it so both agree.
+ulimit -s 8192
 
 VERSION="${1:-dev}"
 
